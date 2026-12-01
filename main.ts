@@ -18,14 +18,23 @@
 //   bounded; the 25% guardrail is nowhere near binding.
 //
 //   Satellite: the guardrail needs >= 20 filled orders on the 4h race
-//   window, so the remaining cash runs $100 dip scalps: buy when the
+//   window, so the remaining cash runs $110 dip scalps: buy when the
 //   last 1-minute log return is <= -3 bps (a down bar), exit at
 //   +15 bps take-profit, -8 bps stop, or 8 bars, whichever first.
 //   One satellite at a time, throttled to about 1 filled trade per
 //   11 bars so a 240-bar window yields ~23 orders with probability 1.0
 //   in rolling-window simulation (seeded and cold-start alike).
-//   The satellite is a deliberate loss-leader (~$0.10 per round trip):
+//   The satellite is a deliberate loss-leader (~$0.17 per round trip):
 //   it buys the trade count the core cannot.
+//   Sizing note: a partial sell must be worth >= $100 at the latest
+//   close (below_min_notional) unless it empties the position, and the
+//   core is always held — so a $100 satellite whose price dips can
+//   NEVER be sold at a loss: v1 proved it (1,261 rejected sells, the
+//   lot stuck open, trade count collapsed to 42). $110 keeps every
+//   exit above the floor: the worst 8-bar move on the dev window is
+//   -97.6 bps, leaving $108.93, and the sell is additionally gated
+//   on being worth >= $101 at decision, so a freak gap can only delay
+//   an exit, never spam a rejected one.
 //
 //   Lots: the single position is split into two lots tracked from the
 //   fills the harness reports (client ids carry the lot kind). The core
@@ -45,8 +54,9 @@ import { createInterface } from 'node:readline';
 // ------------------------------------------------------------------ config
 
 const CORE_FRACTION = 0.75; // core buys 75% of equity on the first batch
-const SAT_NOTIONAL = 100_000_000n; // satellite buys $100 (the harness minimum)
+const SAT_NOTIONAL = 110_000_000n; // satellite buys $110 (see note below)
 const MIN_NOTIONAL = 100_000_000n; // harness minimum buy, $100
+const SAT_SELL_FLOOR = 101_000_000n; // never send a satellite sell worth under $101
 const SAT_TP_BPS = 15; // satellite take-profit, bps vs its own cost
 const SAT_SL_BPS = 8; // satellite stop-loss, bps vs its own cost
 const SAT_MAX_HOLD_BARS = 8; // satellite max hold, bars since its fill
@@ -244,9 +254,12 @@ function decide(st: BotState, seq: number, cash: bigint, equity: bigint, closeRa
 
   // 1) Satellite exit: take-profit, stop-loss, or max hold, on its own cost.
   // The lot is cleared only when the sell fill is reported, never here.
+  // The sell is sent only while the lot is worth >= $101: a partial sell
+  // under $100 is refused (below_min_notional) and must never be spammed.
   if (st.satQty > 0n) {
     if (st.pendingSatSell.size > 0) return []; // a sell is already in flight
     const value = st.valueAt(st.satQty, closeRaw);
+    if (value < SAT_SELL_FLOOR) return []; // too cheap to sell yet; wait
     const pbBps = ((Number(value) - Number(st.satCost)) / Number(st.satCost)) * 10_000;
     const age = seq - st.satFillSeq;
     if (pbBps >= SAT_TP_BPS || pbBps <= -SAT_SL_BPS || age >= SAT_MAX_HOLD_BARS) {
