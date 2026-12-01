@@ -3,19 +3,23 @@
 // Design: a drift-riding core plus a dip-buying satellite, long only,
 // $1,000 paper start, 1-minute bars, one position, one order per reply.
 //
-//   Core: on the first tradable batch, spend 75% of equity on CBBTC and
+//   Core: on the first tradable batch, spend 85% of equity on CBBTC and
 //   hold it to the end of the window. The 24h dev window drifts +290 bps
 //   and every actively-traded baseline loses money on it (ema-cross
 //   -74.32, adx-momentum -53.91, rsi-bollinger -13.57) while buy-and-hold
 //   makes +25.32: at 1-minute scale the round trip costs ~15-26 bps
 //   against ~5 bps typical moves, so short-horizon trading is a tax and
 //   the drift is the only reliable profit source. The core captures it.
+//   85% is the largest core that still leaves room for the $110
+//   satellite ($150 cash); bigger cores also beat it on the dev window
+//   (+11.10 vs +9.91 at 80%, +8.72 at 75%) and on rolling 240-bar
+//   windows (median -0.19, 90th percentile +13.15).
 //   No stop, no trailing exit: every exit rule tested in simulation
 //   (trailing 100/150 bps, hard stops 60/100 bps, EMA exits) fired in
 //   the choppy first half and left the core out of the strong second
-//   half, turning +9.77 into a loss. Max drawdown stays small (2.8% on
-//   dev) because the core is only 75% and 4h/24h BTC drawdowns are
-//   bounded; the 25% guardrail is nowhere near binding.
+//   half, turning +9.77 into a loss. Max drawdown stays small (3.2% on
+//   dev) because 4h/24h BTC drawdowns are bounded; the 25% guardrail
+//   is nowhere near binding.
 //
 //   Satellite: the guardrail needs >= 20 filled orders on the 4h race
 //   window, so the remaining cash runs $110 dip scalps: buy when the
@@ -53,7 +57,7 @@ import { createInterface } from 'node:readline';
 
 // ------------------------------------------------------------------ config
 
-const CORE_FRACTION = 0.75; // core buys 75% of equity on the first batch
+const CORE_FRACTION = 0.85; // core buys 85% of equity on the first batch
 const SAT_NOTIONAL = 110_000_000n; // satellite buys $110 (see note below)
 const MIN_NOTIONAL = 100_000_000n; // harness minimum buy, $100
 const SAT_SELL_FLOOR = 101_000_000n; // never send a satellite sell worth under $101
